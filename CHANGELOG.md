@@ -4,8 +4,13 @@ All notable SourceFoundry changes are recorded here. The project follows semanti
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
 
+- Each tenant can store its own provider keys (`/v1/provider-connections`), encrypted at rest and resolved per run; discovery sources marked `providerKeys: "tenant"` run only on them.
+- Source feeds accept `youtube` discovery through the YouTube Data API.
+- Company-signals collection CLI for outbound research.
 - Consumer apps can list 11 discovery surfaces and compare official, free, indexed, and crawler-backed access methods by cost, reliability, coverage, authority, and credential requirements.
 - Consumer apps can resolve reusable discovery policies into ranked primary and fallback methods without creating sources, exposing secrets, or silently approving provider spend.
 
@@ -24,5 +29,6 @@ All notable SourceFoundry changes are recorded here. The project follows semanti
 
 - Tenant isolation, bounded autonomous enrollment, SSRF protections, provider-secret separation, and repeatable migration checks.
 
-[Unreleased]: https://github.com/ankaiinc/sourcefoundry/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ankaiinc/sourcefoundry/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ankaiinc/sourcefoundry/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ankaiinc/sourcefoundry/releases/tag/v0.1.0
