@@ -21,5 +21,7 @@ describe('autonomous agent access', () => {
     expect(() => validateAgentSourcePolicy({ sourceType: 'rss', url: 'https://[fd00::1]/feed', intervalMinutes: 720, maxItemsPerFetch: 10, metadata: {} }, policy)).toThrow('private network');
     expect(() => validateAgentSourcePolicy({ sourceType: 'web', url: 'https://api.tavily.com/search', intervalMinutes: 60, maxItemsPerFetch: 10, metadata: { provider: 'tavily' } }, policy)).toThrow('at least 720');
     expect(() => validateAgentSourcePolicy({ sourceType: 'web', url: 'https://api.tavily.com/search', intervalMinutes: 720, maxItemsPerFetch: 10, metadata: { provider: 'tavily', api_key: 'nope' } }, policy)).toThrow('credentials');
+    expect(() => validateAgentSourcePolicy({ sourceType: 'web', url: 'https://www.googleapis.com/youtube/v3/search', intervalMinutes: 720, maxItemsPerFetch: 10, metadata: { provider: 'youtube' } }, policy)).toThrow("workspace's own key");
+    expect(() => validateAgentSourcePolicy({ sourceType: 'web', url: 'https://www.googleapis.com/youtube/v3/search', intervalMinutes: 720, maxItemsPerFetch: 10, metadata: { provider: 'youtube', provider_keys: 'tenant' } }, policy)).not.toThrow();
   });
 });

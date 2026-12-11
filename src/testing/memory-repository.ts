@@ -17,6 +17,7 @@ import type {
   SourceItem,
   SourceItemInput,
 } from '../types.js';
+import type { ConnectableProvider, EncryptedKey, ProviderConnection, StoredProviderConnection } from '../provider-keys.js';
 import { aggregatePublicSignals, signalKeyFor } from '../signals.js';
 import { conversationFromPayload } from '../conversation.js';
 
@@ -638,6 +639,29 @@ export class MemorySignalRepository implements SignalRepository {
 
   async writeHeartbeat(input: HeartbeatInput): Promise<void> {
     this.heartbeats.push(input);
+  }
+
+  private providerConnections = new Map<string, StoredProviderConnection>();
+
+  async upsertProviderConnection(tenantId: string, provider: ConnectableProvider, key: EncryptedKey): Promise<ProviderConnection> {
+    const now = new Date().toISOString();
+    const stored: StoredProviderConnection = { provider, keyLast4: key.keyLast4, createdAt: now, updatedAt: now, ciphertext: key.ciphertext, iv: key.iv, authTag: key.authTag };
+    this.providerConnections.set(`${tenantId}:${provider}`, stored);
+    const { ciphertext: _c, iv: _i, authTag: _a, ...visible } = stored;
+    return visible;
+  }
+
+  async listProviderConnections(tenantId: string): Promise<ProviderConnection[]> {
+    return (await this.listStoredProviderConnections(tenantId)).map(({ ciphertext: _c, iv: _i, authTag: _a, ...visible }) => visible);
+  }
+
+  async listStoredProviderConnections(tenantId: string): Promise<StoredProviderConnection[]> {
+    return [...this.providerConnections.entries()].filter(([k]) => k.startsWith(`${tenantId}:`)).map(([, v]) => ({ ...v }))
+      .sort((a, b) => a.provider.localeCompare(b.provider));
+  }
+
+  async revokeProviderConnection(tenantId: string, provider: ConnectableProvider): Promise<boolean> {
+    return this.providerConnections.delete(`${tenantId}:${provider}`);
   }
 
   private requireJob(jobId: string): MemoryJob {

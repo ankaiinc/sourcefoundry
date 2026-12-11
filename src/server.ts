@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { connectableProvider, encryptProviderKey, PROVIDER_KEY_NAMES, TENANT_PROVIDER_KEYS_CAPABILITY } from './provider-keys.js';
 import { timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { loadConfig } from './config.js';
@@ -19,7 +20,7 @@ import { landingPage } from './landing.js';
 import { robotsTxt, sitemapXml } from './public-discovery.js';
 import { discoveryCatalog, resolveDiscoveryPlan, type DiscoveryPlanRequest } from './discovery-catalog.js';
 import type { AgentCredential, SignalSource, SourceFeed, SourceFeedRun } from './types.js';
-import { buildSourceFeed, enqueueSourceFeedRun, SourceFeedRunLimitError, type SourceFeedSourceRequest } from './source-feeds.js';
+import { buildSourceFeed, enqueueSourceFeedRun, SOURCE_FEED_PROVIDERS, SourceFeedRunLimitError, type SourceFeedProvider, type SourceFeedSourceRequest } from './source-feeds.js';
 import {
   parsePublicSignalsResponse,
   SOURCEFOUNDRY_SCHEMA_VERSION,
@@ -98,7 +99,8 @@ const server = http.createServer(async (req, res) => {
         schemaVersion: SOURCEFOUNDRY_SCHEMA_VERSION,
         release: config.releaseSha,
         service: 'sourcefoundry',
-        capabilities: ['discovery-options:list', 'discovery-plans:resolve', 'source-feeds:build', 'source-feeds:run', 'source-feeds:read', 'source-feeds:health', 'signals:list', 'sources:list', 'sources:create', 'ingest:enqueue', 'jobs:run-once'],
+        capabilities: ['discovery-options:list', 'discovery-plans:resolve', 'source-feeds:build', 'source-feeds:run', 'source-feeds:read', 'source-feeds:health', 'signals:list', 'sources:list', 'sources:create', 'ingest:enqueue', 'jobs:run-once',
+          ...(config.credentialsKey ? [TENANT_PROVIDER_KEYS_CAPABILITY] : [])],
         authentication: {
           type: 'http-bearer',
           environmentVariable: 'SOURCEFOUNDRY_API_TOKEN',
@@ -154,6 +156,35 @@ const server = http.createServer(async (req, res) => {
         config: objectBody(body.config),
       });
       return send(res, 200, versioned({ tenant }));
+    }
+
+    // Tenant provider connections: the one request that may carry a provider key. Never echoed or logged.
+    if (url.pathname === '/v1/provider-connections' || url.pathname.startsWith('/v1/provider-connections/')) {
+      if (!config.credentialsKey) throw new ApiError(404, 'not_found', 'This installation does not store tenant provider keys');
+      const tenantId = access.kind === 'agent' ? access.credential.tenantId : requiredString(url.searchParams.get('tenantId'), 'tenantId');
+      assertAccessTenantId(access, tenantId);
+      if (!await repo.getTenantById(tenantId)) throw new ApiError(404, 'not_found', 'Tenant not found');
+      if (req.method === 'GET' && url.pathname === '/v1/provider-connections') {
+        return send(res, 200, versioned({ tenantId, connections: await repo.listProviderConnections(tenantId) }));
+      }
+      const name = url.pathname.slice('/v1/provider-connections/'.length);
+      const provider = connectableProvider(name);
+      if (!provider) throw new ApiError(404, 'not_found', `Unknown provider. Connectable: ${Object.keys(PROVIDER_KEY_NAMES).join(', ')}`);
+      if (req.method === 'PUT') {
+        const body = await readJson(req);
+        let encrypted;
+        try {
+          encrypted = encryptProviderKey(config.credentialsKey, tenantId, provider, typeof body.apiKey === 'string' ? body.apiKey : '');
+        } catch (error) {
+          throw new ApiError(400, 'bad_request', error instanceof Error ? error.message : 'invalid apiKey');
+        }
+        return send(res, 200, versioned({ tenantId, connection: await repo.upsertProviderConnection(tenantId, provider, encrypted) }));
+      }
+      if (req.method === 'DELETE') {
+        if (!await repo.revokeProviderConnection(tenantId, provider)) throw new ApiError(404, 'not_found', 'No active connection for that provider');
+        return send(res, 200, versioned({ tenantId, provider, revoked: true }));
+      }
+      throw new ApiError(400, 'bad_request', 'Use GET, PUT or DELETE on provider connections');
     }
 
     if (req.method === 'POST' && url.pathname === '/v1/source-feeds') {
@@ -639,14 +670,18 @@ function sourceFeedSources(value: unknown): SourceFeedSourceRequest[] {
     if (body.required !== undefined && typeof body.required !== 'boolean') {
       throw new ApiError(400, 'bad_request', `sources[${index}].required must be a boolean`);
     }
-    if (body.provider !== undefined && body.provider !== 'tavily' && body.provider !== 'exa' && body.provider !== 'serper') {
-      throw new ApiError(400, 'bad_request', `sources[${index}].provider must be tavily, exa, or serper`);
+    if (body.provider !== undefined && !(SOURCE_FEED_PROVIDERS as readonly unknown[]).includes(body.provider)) {
+      throw new ApiError(400, 'bad_request', `sources[${index}].provider must be ${SOURCE_FEED_PROVIDERS.join(', ')}`);
+    }
+    if (body.providerKeys !== undefined && body.providerKeys !== 'tenant') {
+      throw new ApiError(400, 'bad_request', `sources[${index}].providerKeys may only be "tenant"`);
     }
     return {
       kind,
       label: boundedString(body.label, `sources[${index}].label`, 160),
       ...(typeof body.url === 'string' ? { url: body.url } : {}),
-      ...(body.provider === 'tavily' || body.provider === 'exa' || body.provider === 'serper' ? { provider: body.provider } : {}),
+      ...(body.provider !== undefined ? { provider: body.provider as SourceFeedProvider } : {}),
+      ...(body.providerKeys === 'tenant' ? { providerKeys: 'tenant' as const } : {}),
       ...(body.required === true ? { required: true } : {}),
       ...(body.queries !== undefined ? { queries: stringArray(body.queries, `sources[${index}].queries`) } : {}),
       ...(body.includeDomains !== undefined ? { includeDomains: stringArray(body.includeDomains, `sources[${index}].includeDomains`) } : {}),

@@ -17,6 +17,7 @@ import type {
   SourceItem,
   SourceItemInput,
 } from './types.js';
+import type { ConnectableProvider, EncryptedKey, ProviderConnection, StoredProviderConnection } from './provider-keys.js';
 import { objectValue, toAgentCredential, toJob, toSource, toSourceFeed, toTenant, type SignalRepository } from './repository.js';
 import { aggregatePublicSignals, signalKeyFor } from './signals.js';
 import { conversationFromPayload } from './conversation.js';
@@ -155,6 +156,56 @@ export class PostgresSourceFoundryRepository implements SignalRepository {
       [since.toISOString()],
     );
     return Number(requiredRow(result.rows, 'agent credential count').count ?? 0);
+  }
+
+  async upsertProviderConnection(tenantId: string, provider: ConnectableProvider, key: EncryptedKey): Promise<ProviderConnection> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'UPDATE sourcefoundry_provider_connections SET revoked_at = now() WHERE tenant_id = $1 AND provider = $2 AND revoked_at IS NULL',
+        [tenantId, provider],
+      );
+      const result = await client.query(
+        `INSERT INTO sourcefoundry_provider_connections (tenant_id, provider, ciphertext, iv, auth_tag, key_last4)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING provider, key_last4, created_at, updated_at`,
+        [tenantId, provider, key.ciphertext, key.iv, key.authTag, key.keyLast4],
+      );
+      await client.query('COMMIT');
+      return toProviderConnection(requiredRow(result.rows, 'provider connection'));
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listProviderConnections(tenantId: string): Promise<ProviderConnection[]> {
+    const result = await this.pool.query(
+      'SELECT provider, key_last4, created_at, updated_at FROM sourcefoundry_provider_connections WHERE tenant_id = $1 AND revoked_at IS NULL ORDER BY provider',
+      [tenantId],
+    );
+    return result.rows.map(toProviderConnection);
+  }
+
+  async listStoredProviderConnections(tenantId: string): Promise<StoredProviderConnection[]> {
+    const result = await this.pool.query(
+      'SELECT * FROM sourcefoundry_provider_connections WHERE tenant_id = $1 AND revoked_at IS NULL ORDER BY provider',
+      [tenantId],
+    );
+    return result.rows.map((row) => ({
+      ...toProviderConnection(row),
+      ciphertext: String(row.ciphertext), iv: String(row.iv), authTag: String(row.auth_tag),
+    }));
+  }
+
+  async revokeProviderConnection(tenantId: string, provider: ConnectableProvider): Promise<boolean> {
+    const result = await this.pool.query(
+      'UPDATE sourcefoundry_provider_connections SET revoked_at = now() WHERE tenant_id = $1 AND provider = $2 AND revoked_at IS NULL',
+      [tenantId, provider],
+    );
+    return (result.rowCount ?? 0) > 0;
   }
 
   async createSource(input: {
@@ -1048,4 +1099,9 @@ function toItem(row: Record<string, unknown>, fallback: SourceItemInput): Source
     sourceReliability: Number(row.source_reliability ?? fallback.sourceReliability),
     createdAt: optionalTimestamp(row.created_at) ?? new Date().toISOString(),
   };
+}
+
+function toProviderConnection(row: Record<string, unknown>): ProviderConnection {
+  const iso = (value: unknown) => value instanceof Date ? value.toISOString() : String(value);
+  return { provider: row.provider as ConnectableProvider, keyLast4: String(row.key_last4), createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) };
 }

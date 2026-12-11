@@ -3,6 +3,8 @@ import { sha256 } from '../hash.js';
 import type { JsonRecord, SignalConversation, SignalConversationParticipant, SignalSource, SourceEntry } from '../types.js';
 import { canonicalizeUrl } from '../url.js';
 
+export type ProviderEnv = Record<string, string | undefined>;
+
 export type DiscoveryProvider = 'firecrawl' | 'tavily' | 'brave' | 'exa' | 'serper' | 'github' | 'x' | 'youtube' | 'youtube-comments' | 'apify' | 'generic';
 
 type DiscoveryItem = {
@@ -25,10 +27,12 @@ export async function fetchDiscoveryEntries(
   fetchFn: typeof fetch,
   signal: AbortSignal,
   queryOverride?: string[],
+  /** Provider keys for this run: the tenant's own connections, resolved by the pipeline (see provider-keys.ts). */
+  env: ProviderEnv = process.env,
 ): Promise<DiscoveryFetchResult> {
   const provider = discoveryProvider(source.metadata.provider);
   validateDiscoverySourceConfiguration(source);
-  if (provider === 'serper' && new URL(source.url).pathname === '/reviews') return fetchGoogleReviews(source, fetchFn, signal);
+  if (provider === 'serper' && new URL(source.url).pathname === '/reviews') return fetchGoogleReviews(source, fetchFn, signal, env);
   const queries = queryOverride ?? discoveryQueries(source);
   if (queries.length === 0) {
     if (queryOverride !== undefined) return { entries: [], httpStatus: null };
@@ -51,10 +55,10 @@ export async function fetchDiscoveryEntries(
     const queryTimer = setTimeout(() => queryController.abort(), source.timeoutSeconds * 1000);
     const init: RequestInit = {
       method: requestMethod(source),
-      headers: requestHeaders(source),
+      headers: requestHeaders(source, env),
       signal: AbortSignal.any([signal, queryController.signal]),
     };
-    const body = requestBody(source, provider, query, limit);
+    const body = requestBody(source, provider, query, limit, env);
     if (body !== undefined) init.body = body;
 
     try {
@@ -162,13 +166,13 @@ function requestMethod(source: SignalSource): 'GET' | 'POST' {
   return source.metadata.method === 'GET' ? 'GET' : 'POST';
 }
 
-function requestHeaders(source: SignalSource): Record<string, string> {
+function requestHeaders(source: SignalSource, env: ProviderEnv): Record<string, string> {
   const headers: Record<string, string> = {
     accept: 'application/json',
     'content-type': 'application/json',
   };
   if (source.metadata.provider === 'tavily') return headers;
-  const token = discoveryToken(source);
+  const token = discoveryToken(source, env);
   if (source.metadata.provider === 'github') {
     headers['x-github-api-version'] = '2022-11-28';
     if (token) headers.authorization = `Bearer ${token}`;
@@ -190,7 +194,7 @@ function requestHeaders(source: SignalSource): Record<string, string> {
   return headers;
 }
 
-function discoveryToken(source: SignalSource): string {
+function discoveryToken(source: SignalSource, env: ProviderEnv): string {
   const envName = typeof source.metadata.api_token_env === 'string'
     ? source.metadata.api_token_env
     : source.metadata.provider === 'tavily'
@@ -210,7 +214,7 @@ function discoveryToken(source: SignalSource): string {
                   : source.metadata.provider === 'apify'
                     ? 'APIFY_API_TOKEN'
                     : 'FIRECRAWL_API_KEY';
-  return process.env[envName] ?? process.env.SOURCEFOUNDRY_DISCOVERY_API_TOKEN ?? '';
+  return env[envName] ?? env.SOURCEFOUNDRY_DISCOVERY_API_TOKEN ?? '';
 }
 
 function requestBody(
@@ -218,6 +222,7 @@ function requestBody(
   provider: DiscoveryProvider,
   query: string,
   limit: number,
+  env: ProviderEnv,
 ): string | undefined {
   if (requestMethod(source) === 'GET') return undefined;
 
@@ -233,7 +238,7 @@ function requestBody(
   }
 
   if (provider === 'tavily') {
-    const token = discoveryToken(source);
+    const token = discoveryToken(source, env);
     if (!token) throw new Error('Tavily discovery source is missing TAVILY_API_KEY');
     const body: JsonRecord = {
       api_key: token,
@@ -255,7 +260,7 @@ function requestBody(
   }
 
   if (provider === 'exa') {
-    if (!discoveryToken(source)) throw new Error('Exa discovery source is missing EXA_API_KEY');
+    if (!discoveryToken(source, env)) throw new Error('Exa discovery source is missing EXA_API_KEY');
     const body: JsonRecord = {
       query,
       type: firstString(source.metadata.search_type) || 'fast',
@@ -275,7 +280,7 @@ function requestBody(
   }
 
   if (provider === 'serper') {
-    if (!discoveryToken(source)) throw new Error('Serper discovery source is missing SERPER_API_KEY');
+    if (!discoveryToken(source, env)) throw new Error('Serper discovery source is missing SERPER_API_KEY');
     const body: JsonRecord = {
       q: query,
       num: limit,
@@ -288,7 +293,7 @@ function requestBody(
   }
 
   if (provider === 'apify') {
-    if (!discoveryToken(source)) throw new Error('Apify discovery source is missing APIFY_API_TOKEN');
+    if (!discoveryToken(source, env)) throw new Error('Apify discovery source is missing APIFY_API_TOKEN');
     const template = objectValue(source.metadata.request_template);
     if (Object.keys(template).length === 0) {
       throw new Error('Apify enrichment source requires metadata.request_template');
@@ -838,6 +843,11 @@ export function validateDiscoverySourceConfiguration(source: SignalSource): void
   }
   if (provider === 'github') {
     validateOfficialSearchEndpoint(source.url, 'GitHub', 'api.github.com', ['/search/repositories']);
+    return;
+  }
+  if (provider === 'youtube' || provider === 'youtube-comments') {
+    // A tenant's own YouTube key may be sent only to the official Data API.
+    validateOfficialSearchEndpoint(source.url, 'YouTube', 'www.googleapis.com', [provider === 'youtube' ? '/youtube/v3/search' : '/youtube/v3/commentThreads']);
     return;
   }
   if (provider !== 'apify') return;
