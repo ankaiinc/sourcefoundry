@@ -81,7 +81,7 @@ describe('discovery on tenant keys', () => {
     await repo.enqueueSourceFetch({ tenantId: tenant.id, sourceId: source.id });
     const result = await drainOnce(repo, { maxAttempts: 5, fetchFn: (async () => { calls += 1; return new Response('{}'); }) as typeof fetch });
     expect(result.detail).toMatchObject({ failed: 1 });
-    expect(String(result.detail.error)).toContain('TAVILY_API_KEY');
+    expect(String(result.detail.error)).toContain('This tenant has no tavily key; store one with PUT /v1/provider-connections/tavily');
     expect(calls).toBe(0);
   });
 
