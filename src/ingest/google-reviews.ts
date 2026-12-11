@@ -4,20 +4,21 @@ import type { SignalSource, SourceEntry, JsonRecord } from '../types.js';
  * Review URLs, not the place URL, are the deduplication key. No public-review
  * permissions or successful meal verification are inferred from collection.
  */
-export async function fetchGoogleReviews(source: SignalSource, fetchFn: typeof fetch, signal: AbortSignal): Promise<{entries: SourceEntry[]; httpStatus: number}> {
+export async function fetchGoogleReviews(source: SignalSource, fetchFn: typeof fetch, signal: AbortSignal, env: Record<string, string | undefined> = process.env): Promise<{entries: SourceEntry[]; httpStatus: number}> {
   const endpoint = new URL(source.url);
   if (endpoint.origin !== 'https://google.serper.dev' || endpoint.pathname !== '/reviews' || endpoint.search || endpoint.username || endpoint.password) throw new Error('Invalid Google review endpoint');
   const places = source.metadata.queries;
   if (!Array.isArray(places) || places.length !== 1 || typeof places[0] !== 'string' || !/^ChIJ[A-Za-z0-9_-]+$/.test(places[0])) throw new Error('Google reviews require one exact Google place ID');
   const maxPages = Number(source.metadata.max_pages ?? 3);
   if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 5) throw new Error('Google review max_pages must be 1–5');
-  if (!process.env.SERPER_API_KEY) throw new Error('Google reviews require SERPER_API_KEY');
+  const serperKey = env.SERPER_API_KEY;
+  if (!serperKey) throw new Error('Google reviews require SERPER_API_KEY');
   const entries: SourceEntry[] = [];
   const ids = new Set<string>(); const cursors = new Set<string>();
   let cursor: string | undefined; let pages = 0; let received = 0; let excluded = 0;
   let hasMore = false; let truncatedPage = false;
   do {
-    const response = await fetchFn(source.url, {method:'POST', signal, headers:{'Content-Type':'application/json','X-API-KEY':process.env.SERPER_API_KEY},
+    const response = await fetchFn(source.url, {method:'POST', signal, headers:{'Content-Type':'application/json','X-API-KEY':serperKey},
       body:JSON.stringify({placeId:places[0],gl:'in',hl:'en',sortBy:'mostRelevant',...(cursor ? {nextPageToken:cursor} : {})})});
     if (!response.ok) throw new Error(`Google review collection failed: HTTP ${response.status}; no partial run was accepted`);
     const data = await response.json() as Record<string,unknown>;

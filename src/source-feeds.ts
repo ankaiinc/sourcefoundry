@@ -3,11 +3,16 @@ import { validateDiscoverySourceConfiguration } from './ingest/discovery.js';
 import type { SignalRepository } from './repository.js';
 import type { JsonRecord, SourceFeed, SourceFeedRun, SourceFeedSourceKind } from './types.js';
 
+export const SOURCE_FEED_PROVIDERS = ['tavily', 'exa', 'serper', 'youtube'] as const;
+export type SourceFeedProvider = typeof SOURCE_FEED_PROVIDERS[number];
+
 export type SourceFeedSourceRequest = {
   kind: SourceFeedSourceKind;
   url?: string;
   label: string;
-  provider?: 'tavily' | 'exa' | 'serper';
+  provider?: SourceFeedProvider;
+  /** "tenant": run only on this tenant's own provider key (provider connections); never the installation's. */
+  providerKeys?: 'tenant';
   required?: boolean;
   queries?: string[];
   includeDomains?: string[];
@@ -195,6 +200,7 @@ function normalizeSource(
     exclude_domains: excludeDomains,
     max_results_per_query: Math.min(10, perSourceItemBudget),
     sourceFeedPurpose: feed.purpose,
+    ...(requested.providerKeys === 'tenant' ? { provider_keys: 'tenant' } : {}),
   };
   const source = {
     name: requested.label,
@@ -209,10 +215,15 @@ function normalizeSource(
     timeoutSeconds: 20, failureCount: 0, ...source,
   });
   if (policy.agentManaged) validateAgentSourcePolicy(source, policy);
-  return { source, config: { label: requested.label, queries, includeDomains, excludeDomains, selectedProvider: provider } };
+  return { source, config: { label: requested.label, queries, includeDomains, excludeDomains, selectedProvider: provider,
+    ...(requested.providerKeys === 'tenant' ? { providerKeys: 'tenant' } : {}) } };
 }
 
-function discoveryProviderConfig(provider: 'tavily' | 'exa' | 'serper'): { url: string; metadata: JsonRecord } {
+function discoveryProviderConfig(provider: SourceFeedProvider): { url: string; metadata: JsonRecord } {
+  if (provider === 'youtube') {
+    // YouTube Data API search: title, channel and publish time from the official API.
+    return { url: 'https://www.googleapis.com/youtube/v3/search', metadata: { order: 'date' } };
+  }
   if (provider === 'exa') {
     return { url: 'https://api.exa.ai/search', metadata: { search_type: 'fast', category: 'news' } };
   }

@@ -39,8 +39,10 @@ export function validateAgentSourcePolicy(input: {
   validatePublicHttpsUrl(input.url);
   if (input.sourceType === 'web') {
     const provider = input.metadata.provider;
-    if (provider !== 'tavily' && provider !== 'exa' && provider !== 'serper') {
-      throw new Error('autonomous web discovery supports tavily, exa, or serper only');
+    // YouTube is allowed only on the workspace's own key, so it never spends the installation's quota.
+    const ownYouTube = provider === 'youtube' && input.metadata.provider_keys === 'tenant';
+    if (provider !== 'tavily' && provider !== 'exa' && provider !== 'serper' && !ownYouTube) {
+      throw new Error('autonomous web discovery supports tavily, exa, or serper, and youtube on the workspace\'s own key');
     }
   }
   if (containsCredentialField(input.metadata)) {

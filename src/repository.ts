@@ -16,6 +16,7 @@ import type {
   SourceItem,
   SourceItemInput,
 } from './types.js';
+import type { ConnectableProvider, EncryptedKey, ProviderConnection, StoredProviderConnection } from './provider-keys.js';
 
 export interface SignalRepository {
   checkReadiness(): Promise<void>;
@@ -27,6 +28,13 @@ export interface SignalRepository {
   createAgentCredential(input: { tenantId: string; label: string; tokenHash: string; tokenPrefix: string }): Promise<AgentCredential>;
   findActiveAgentCredential(tokenHash: string): Promise<AgentCredential | null>;
   countAgentCredentialsSince(since: Date): Promise<number>;
+  /** Store or replace a tenant's own key for one provider (already encrypted). */
+  upsertProviderConnection(tenantId: string, provider: ConnectableProvider, key: EncryptedKey): Promise<ProviderConnection>;
+  /** A tenant's active connections, without key material. */
+  listProviderConnections(tenantId: string): Promise<ProviderConnection[]>;
+  /** A tenant's active connections with their ciphertext, for the worker only. */
+  listStoredProviderConnections(tenantId: string): Promise<StoredProviderConnection[]>;
+  revokeProviderConnection(tenantId: string, provider: ConnectableProvider): Promise<boolean>;
   createSource(input: {
     tenantId: string;
     name: string;

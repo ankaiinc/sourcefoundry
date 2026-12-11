@@ -1,4 +1,8 @@
+import { credentialsKey } from './provider-keys.js';
+
 export interface SourceFoundryConfig {
+  /** SOURCEFOUNDRY_CREDENTIALS_KEY: encrypts tenant provider keys; null when tenant keys are not offered. */
+  credentialsKey: Buffer | null;
   databaseUrl: string;
   apiToken: string;
   publicBaseUrl: string;
@@ -41,6 +45,8 @@ export function loadConfig(
     releaseSha,
     port,
     workerEnabled: env.SOURCEFOUNDRY_WORKER_ENABLED === '1',
+    // Master key for tenant provider connections; a malformed key stops startup rather than failing later.
+    credentialsKey: credentialsKey(env.SOURCEFOUNDRY_CREDENTIALS_KEY),
     workerIntervalMs: intFromEnv(env.SOURCEFOUNDRY_WORKER_INTERVAL_MS, 30_000),
     workerConcurrency: intFromEnv(env.SOURCEFOUNDRY_WORKER_CONCURRENCY, 3),
     staleJobMinutes: intFromEnv(env.SOURCEFOUNDRY_STALE_JOB_MINUTES, 30),

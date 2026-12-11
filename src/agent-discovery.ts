@@ -118,7 +118,8 @@ export function openApiDocument(config: Pick<SourceFoundryConfig, 'publicBaseUrl
                   kind: { type: 'string', enum: ['feed', 'discovery'] },
                   label: { type: 'string' },
                   url: { type: 'string', format: 'uri', description: 'Required for feed sources.' },
-                  provider: { type: 'string', enum: ['tavily', 'exa', 'serper'], default: 'tavily', description: 'Search provider for a discovery source. Self-hosted operators supply the matching key through the worker environment.' },
+                  provider: { type: 'string', enum: ['tavily', 'exa', 'serper', 'youtube'], default: 'tavily', description: 'Search provider for a discovery source. Keys come from the worker environment or, with providerKeys "tenant", from the tenant\'s own provider connection.' },
+                  providerKeys: { type: 'string', enum: ['tenant'], description: 'Run only on this tenant\'s own provider key (see /v1/provider-connections). The source fails visibly when the tenant has none; it never falls back to the installation\'s key. Required for youtube on autonomous workspaces.' },
                   required: { type: 'boolean' },
                   queries: { type: 'array', items: { type: 'string' }, description: 'Required for discovery sources.' },
                   includeDomains: { type: 'array', items: { type: 'string' } },
@@ -150,6 +151,18 @@ export function openApiDocument(config: Pick<SourceFoundryConfig, 'publicBaseUrl
       '/v1/source-feeds/{sourceFeedId}/health': {
         get: operation('Inspect source-feed health', 'Returns feed-specific source failures, latest run state, and candidate freshness.', {
           parameters: [sourceFeedIdParameter()],
+        }),
+      },
+      '/v1/provider-connections': {
+        get: operation('List this tenant\'s provider connections', 'Present only when the installation advertises provider-connections:tenant. Returns provider, last four characters and timestamps; never the key. Operator credentials pass ?tenantId=.'),
+      },
+      '/v1/provider-connections/{provider}': {
+        put: operation('Store this tenant\'s own provider key', 'The one request that may carry a provider key. It is encrypted at rest, bound to the tenant and provider, used only for that tenant\'s sources, and never returned or logged.', {
+          parameters: [{ name: 'provider', in: 'path', required: true, schema: { type: 'string', enum: ['tavily', 'exa', 'serper', 'brave', 'youtube', 'github', 'x', 'apify', 'firecrawl'] } }],
+          requestBody: jsonBody({ type: 'object', required: ['apiKey'], properties: { apiKey: { type: 'string', minLength: 8, maxLength: 512, writeOnly: true } } }),
+        }),
+        delete: operation('Revoke this tenant\'s key for a provider', 'Sources marked providerKeys "tenant" for this provider stop until a new key is stored.', {
+          parameters: [{ name: 'provider', in: 'path', required: true, schema: { type: 'string' } }],
         }),
       },
       '/v1/source-feed-runs/{runId}': {
@@ -275,9 +288,11 @@ Save the returned \`source.id\`, then enqueue it with \`POST /v1/ingest/source\`
 }
 \`\`\`
 
-For discovery, select \`tavily\`, \`exa\`, or \`serper\` on the discovery source.
-The service operator supplies the matching key through the worker secret
-environment. Do not send a provider key through this API. If no configured lane
+For discovery, select \`tavily\`, \`exa\`, \`serper\` or \`youtube\` on the discovery source.
+By default the service operator supplies the matching key through the worker secret
+environment. When \`/v1/meta\` lists \`provider-connections:tenant\`, the product that
+owns the workspace may store its own key once with \`PUT /v1/provider-connections/{provider}\`
+and mark sources \`providerKeys: "tenant"\`. Never send a provider key anywhere else in this API. If no configured lane
 is available, return that limitation instead of silently selecting another
 provider or substituting an untrusted source.
 

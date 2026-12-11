@@ -1,6 +1,7 @@
 import { fetchDiscoveryEntries, isActionableLinkedInUrl } from './ingest/discovery.js';
 import { entryPayload, parseFeed, sourceItemHash } from './ingest/rss.js';
 import type { SignalRepository } from './repository.js';
+import { connectableProvider, credentialsKey, PROVIDER_KEY_NAMES, providerEnvFor } from './provider-keys.js';
 import { scoreEntry } from './scoring.js';
 import { safeFetch } from './safe-fetch.js';
 import type { JsonRecord, SignalJob, SignalSource } from './types.js';
@@ -212,7 +213,8 @@ async function fetchSource(
 
     let fetched: Awaited<ReturnType<typeof fetchSourceEntries>>;
     try {
-      fetched = await fetchSourceEntries(source, fetchFn, headers, controller.signal, queryOverride);
+      fetched = await fetchSourceEntries(source, fetchFn, headers, controller.signal, queryOverride,
+        isDiscoverySource(source) ? await providerEnvForSource(repo, source) : undefined);
     } finally {
       clearTimeout(timeout);
     }
@@ -308,12 +310,34 @@ async function fetchSource(
   }
 }
 
+function isDiscoverySource(source: SignalSource): boolean {
+  return source.sourceType === 'web' && (source.metadata.mode === 'discovery' || source.metadata.mode === 'enrichment');
+}
+
+/** This run's provider keys: the tenant's own connections first; only them for a source marked providerKeys "tenant". */
+async function providerEnvForSource(repo: SignalRepository, source: SignalSource): Promise<Record<string, string | undefined>> {
+  const tenantOnly = source.metadata.provider_keys === 'tenant';
+  const env = providerEnvFor({
+    tenantId: source.tenantId,
+    tenantOnly,
+    connections: await repo.listStoredProviderConnections(source.tenantId),
+    master: credentialsKey(process.env.SOURCEFOUNDRY_CREDENTIALS_KEY),
+    installation: process.env,
+  });
+  const provider = connectableProvider(String(source.metadata.provider ?? ''));
+  if (tenantOnly && provider && !env[PROVIDER_KEY_NAMES[provider]]) {
+    throw new Error(`This tenant has no ${provider} key; store one with PUT /v1/provider-connections/${provider}`);
+  }
+  return env;
+}
+
 async function fetchSourceEntries(
   source: SignalSource,
   fetchFn: typeof fetch,
   headers: Record<string, string>,
   signal: AbortSignal,
   queryOverride?: string[],
+  env?: Record<string, string | undefined>,
 ): Promise<{
   entries: ReturnType<typeof parseFeed>;
   httpStatus: number | null;
@@ -321,11 +345,8 @@ async function fetchSourceEntries(
   etag: string | null;
   lastModified: string | null;
 }> {
-  if (
-    source.sourceType === 'web'
-    && (source.metadata.mode === 'discovery' || source.metadata.mode === 'enrichment')
-  ) {
-    const discovered = await fetchDiscoveryEntries(source, fetchFn, signal, queryOverride);
+  if (isDiscoverySource(source)) {
+    const discovered = await fetchDiscoveryEntries(source, fetchFn, signal, queryOverride, env);
     return {
       entries: discovered.entries,
       httpStatus: discovered.httpStatus,
