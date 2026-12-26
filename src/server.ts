@@ -19,6 +19,7 @@ import { createAgentToken, tokenHash, tokenPrefix, validateAgentSourcePolicy } f
 import { landingPage } from './landing.js';
 import { robotsTxt, sitemapXml } from './public-discovery.js';
 import { discoveryCatalog, resolveDiscoveryPlan, type DiscoveryPlanRequest } from './discovery-catalog.js';
+import { INSTANT_SEARCH_CAPABILITY, parseSearchRequest, runSearch } from './search.js';
 import type { AgentCredential, SignalSource, SourceFeed, SourceFeedRun } from './types.js';
 import { buildSourceFeed, enqueueSourceFeedRun, SOURCE_FEED_PROVIDERS, SourceFeedRunLimitError, type SourceFeedProvider, type SourceFeedSourceRequest } from './source-feeds.js';
 import {
@@ -99,7 +100,7 @@ const server = http.createServer(async (req, res) => {
         schemaVersion: SOURCEFOUNDRY_SCHEMA_VERSION,
         release: config.releaseSha,
         service: 'sourcefoundry',
-        capabilities: ['discovery-options:list', 'discovery-plans:resolve', 'source-feeds:build', 'source-feeds:run', 'source-feeds:read', 'source-feeds:health', 'signals:list', 'sources:list', 'sources:create', 'ingest:enqueue', 'jobs:run-once',
+        capabilities: ['discovery-options:list', 'discovery-plans:resolve', 'source-feeds:build', 'source-feeds:run', 'source-feeds:read', 'source-feeds:health', 'signals:list', 'sources:list', 'sources:create', 'ingest:enqueue', 'jobs:run-once', INSTANT_SEARCH_CAPABILITY,
           ...(config.credentialsKey ? [TENANT_PROVIDER_KEYS_CAPABILITY] : [])],
         authentication: {
           type: 'http-bearer',
@@ -185,6 +186,10 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, versioned({ tenantId, provider, revoked: true }));
       }
       throw new ApiError(400, 'bad_request', 'Use GET, PUT or DELETE on provider connections');
+    }
+
+    if (req.method === 'POST' && url.pathname === '/v1/search') {
+      return await instantSearch(req, res, access);
     }
 
     if (req.method === 'POST' && url.pathname === '/v1/source-feeds') {
@@ -489,6 +494,51 @@ async function enrollAgent(req: http.IncomingMessage, res: http.ServerResponse):
   }));
 }
 
+// Queries may be about a person: this handler stores and logs neither the query nor the results.
+async function instantSearch(req: http.IncomingMessage, res: http.ServerResponse, access: Access): Promise<void> {
+  const body = objectBody(await readJson(req));
+  let request;
+  try {
+    request = parseSearchRequest(body, config.search.providers);
+  } catch (error) {
+    throw new ApiError(400, 'bad_request', error instanceof Error ? error.message : 'invalid search');
+  }
+  const tenant = access.kind === 'agent' && body.tenantId === undefined && body.tenant === undefined
+    ? { id: access.credential.tenantId }
+    : body.tenantId !== undefined
+      ? await repo.getTenantById(requiredUuid(body.tenantId, 'tenantId'))
+      : await repo.getTenantBySlug(requiredString(body.tenant, 'tenant or tenantId'));
+  if (!tenant) throw new ApiError(404, 'not_found', 'Tenant not found');
+  assertAccessTenantId(access, tenant.id);
+
+  // Stop paying attention to a provider once the caller has gone.
+  const gone = new AbortController();
+  res.once('close', () => gone.abort());
+  const outcome = await runSearch(
+    // Anyone may enroll a workspace, so an autonomous one never spends the installation's provider accounts.
+    { ...request, tenantKeysOnly: request.tenantKeysOnly || access.kind === 'agent' },
+    {
+      tenantId: tenant.id,
+      repo,
+      master: config.credentialsKey,
+      installation: process.env,
+      dailyLimit: {
+        installation: config.search.maxInstallationCallsPerDay,
+        tenant: access.kind === 'agent' ? config.selfService.maxSearchCallsPerTenantPerDay : null,
+      },
+      signal: gone.signal,
+    },
+  );
+  if (outcome.ok) {
+    return send(res, 200, versioned({ provider: outcome.provider, results: outcome.results, attempts: outcome.attempts }));
+  }
+  const tried = outcome.attempts.map(({ provider, status }) => `${provider} ${status}`).join(', ');
+  return send(res, 503, versioned({
+    error: { code: 'search_unavailable' as const, message: `No search provider answered: ${tried}`, retryable: outcome.retryable },
+    attempts: outcome.attempts,
+  }));
+}
+
 type Access = { kind: 'operator' } | { kind: 'agent'; credential: AgentCredential };
 
 async function authenticate(req: http.IncomingMessage): Promise<Access | null> {
@@ -634,6 +684,12 @@ async function readJson(req: http.IncomingMessage): Promise<Record<string, unkno
 function requiredString(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new ApiError(400, 'bad_request', `${field} is required`);
   return value.trim();
+}
+
+function requiredUuid(value: unknown, field: string): string {
+  const id = requiredString(value, field);
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) throw new ApiError(400, 'bad_request', `${field} must be a UUID`);
+  return id;
 }
 
 function boundedString(value: unknown, field: string, maximum: number): string {

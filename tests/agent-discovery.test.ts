@@ -12,6 +12,7 @@ const config = {
     maxEnrollmentsPerDay: 50,
     maxRunsPerTenantPerDay: 6,
     maxRunsTotalPerDay: 24,
+    maxSearchCallsPerTenantPerDay: 200,
   },
 };
 
@@ -47,6 +48,7 @@ describe('SourceFoundry agent discovery', () => {
     expect(document.paths).toHaveProperty('/v1/sources');
     expect(document.paths).toHaveProperty('/v1/ingest/source');
     expect(document.paths).toHaveProperty('/v1/signals');
+    expect(document.paths).toHaveProperty('/v1/search');
   });
 
   it('makes safe boundaries explicit for autonomous agents', () => {

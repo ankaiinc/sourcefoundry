@@ -28,6 +28,7 @@ describe('SourceFoundry runtime configuration', () => {
       maxEnrollmentsPerDay: 50,
       maxRunsPerTenantPerDay: 6,
       maxRunsTotalPerDay: 24,
+      maxSearchCallsPerTenantPerDay: 200,
     });
   });
 
@@ -60,5 +61,12 @@ describe('SourceFoundry runtime configuration', () => {
       SOURCEFOUNDRY_RELEASE_SHA: 'a'.repeat(40),
       SOURCEFOUNDRY_PUBLIC_BASE_URL: 'https://sourcefoundry.4agents.fyi',
     }).releaseSha).toBe('a'.repeat(40));
+  });
+
+  it('orders instant-search providers and refuses an unknown one at startup', () => {
+    const base = { SOURCEFOUNDRY_DATABASE_URL: 'postgres://db' };
+    expect(loadConfig({ ...base, SOURCEFOUNDRY_SEARCH_PROVIDERS: '' }).search).toEqual({ providers: ['tavily', 'exa', 'serper', 'brave'], maxInstallationCallsPerDay: 100 });
+    expect(loadConfig({ ...base, SOURCEFOUNDRY_SEARCH_PROVIDERS: 'exa, tavily' }).search.providers).toEqual(['exa', 'tavily']);
+    expect(() => loadConfig({ ...base, SOURCEFOUNDRY_SEARCH_PROVIDERS: 'google' })).toThrow('SOURCEFOUNDRY_SEARCH_PROVIDERS');
   });
 });

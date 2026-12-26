@@ -57,6 +57,15 @@ export async function readSourceFeed({
   return { ...candidates, health: health.health };
 }
 
+/** One search, answered now. SourceFoundry keeps neither the query nor the results. */
+export async function searchNow({ search, apiToken, base = DEFAULT_SOURCEFOUNDRY_BASE, fetchImpl = fetch }) {
+  return requestJson(fetchImpl, `${base.replace(/\/$/, '')}/v1/search`, {
+    method: 'POST',
+    headers: headers(apiToken),
+    body: JSON.stringify(search),
+  });
+}
+
 export class SourceFoundryClientError extends Error {
   constructor(message, status, body) {
     super(message);

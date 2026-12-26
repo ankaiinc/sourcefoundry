@@ -248,6 +248,7 @@ export type SourceFoundryErrorCode =
   | 'rate_limited'
   | 'not_found'
   | 'not_ready'
+  | 'search_unavailable'
   | 'contract_violation'
   | 'internal_error';
 

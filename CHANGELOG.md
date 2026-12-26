@@ -4,6 +4,12 @@ All notable SourceFoundry changes are recorded here. The project follows semanti
 
 ## [Unreleased]
 
+### Added
+
+- `POST /v1/search` answers one query while the caller waits. It tries Tavily, Exa, Serper and Brave in the order asked, returns one result shape, and stores neither the query nor the results. The API process now needs the provider keys as well as the worker.
+- `search_now` in the MCP adapter.
+- Daily limits on instant-search provider calls (migration `005`, which records counts only).
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

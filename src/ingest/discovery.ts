@@ -251,6 +251,7 @@ function requestBody(
       // materially. Discovery only needs title/url/publish-time/snippet to rank
       // candidates, so default it off and let a source opt back in explicitly.
       include_raw_content: firstBoolean(source.metadata.include_raw_content) ?? false,
+      ...(source.metadata.safe_search === true ? { safe_search: true } : {}),
     };
     const includeDomains = stringArray(source.metadata.include_domains);
     const excludeDomains = stringArray(source.metadata.exclude_domains);
@@ -266,8 +267,9 @@ function requestBody(
       type: firstString(source.metadata.search_type) || 'fast',
       ...(source.metadata.category === 'general' ? {} : {category: firstString(source.metadata.category) || 'news'}),
       numResults: limit,
+      ...(source.metadata.safe_search === true ? { moderation: true } : {}),
       contents: {
-        text: { maxCharacters: boundedPositiveInt(source.metadata.max_content_characters, 2_000, 5_000) },
+        text: { maxCharacters: boundedPositiveInt(source.metadata.max_content_characters, 2_000, 20_000) },
       },
     };
     const includeDomains = stringArray(source.metadata.include_domains);

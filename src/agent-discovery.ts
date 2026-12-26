@@ -105,6 +105,48 @@ export function openApiDocument(config: Pick<SourceFoundryConfig, 'publicBaseUrl
           }),
         }),
       },
+      '/v1/search': {
+        post: operation('Search now', 'Runs one query while the caller waits. Providers are tried in order until one answers, and every provider returns the same result shape. SourceFoundry stores and logs neither the query nor the results; it keeps only a daily count of provider calls. The provider that answers receives the query under its own terms. Autonomous workspaces search only on their own provider keys.', {
+          requestBody: jsonBody({
+            type: 'object', required: ['query'], additionalProperties: false, properties: {
+              tenantId: { type: 'string', format: 'uuid', description: 'Operator credentials give tenantId or tenant. Autonomous credentials infer their workspace.' },
+              tenant: { type: 'string', description: 'Tenant slug, as an alternative to tenantId.' },
+              query: { type: 'string', maxLength: 400 },
+              providers: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: ['tavily', 'exa', 'serper', 'brave'] }, description: 'Tried in this order. One entry means no fallback. Defaults to the installation\'s order.' },
+              providerKeys: { type: 'string', enum: ['tenant'], description: 'Use only this tenant\'s own provider keys.' },
+              maxResults: { type: 'integer', minimum: 1, maximum: 10, default: 5 },
+              content: { type: 'string', enum: ['excerpt', 'page'], default: 'excerpt', description: 'page asks for the page\'s own text. Only Tavily and Exa have it; check textKind on each result.' },
+              maxContentCharacters: { type: 'integer', minimum: 100, maximum: 20000, description: 'Per result. Defaults to 1000 for excerpt and 8000 for page.' },
+              depth: { type: 'string', enum: ['standard', 'thorough'], default: 'standard', description: 'thorough uses Tavily advanced search, which costs 2 credits instead of 1. Other providers ignore it.' },
+              includeDomains: { type: 'array', maxItems: 50, items: { type: 'string' } },
+              excludeDomains: { type: 'array', maxItems: 50, items: { type: 'string' } },
+              timeoutMs: { type: 'integer', minimum: 1000, maximum: 30000, default: 12000, description: 'For the whole search, including fallbacks.' },
+            },
+          }),
+          responses: {
+            '200': { description: 'provider, results and attempts. An empty results array means the provider answered and found nothing.', content: { 'application/json': { schema: {
+              type: 'object', required: ['provider', 'results', 'attempts'], properties: {
+                provider: { type: 'string' },
+                results: { type: 'array', items: { type: 'object', required: ['title', 'url', 'text', 'textKind', 'author', 'publishedAt'], properties: {
+                  title: { type: 'string' }, url: { type: 'string', format: 'uri' }, text: { type: 'string' },
+                  textKind: { type: 'string', enum: ['page', 'excerpt'] },
+                  author: { type: ['string', 'null'] }, publishedAt: { type: ['string', 'null'], format: 'date-time' },
+                } } },
+                attempts: { type: 'array', items: { type: 'object', properties: {
+                  provider: { type: 'string' },
+                  status: { type: 'string', enum: ['ok', 'no_key', 'key_unreadable', 'daily_limit', 'key_rejected', 'out_of_credit', 'rate_limited', 'timed_out', 'failed'] },
+                  keys: { type: ['string', 'null'], enum: ['tenant', 'installation', null] },
+                  httpStatus: { type: ['integer', 'null'] }, latencyMs: { type: 'integer' },
+                } } },
+              },
+            } } } },
+            '400': { '$ref': '#/components/responses/Error' },
+            '401': { '$ref': '#/components/responses/Unauthorized' },
+            '404': { '$ref': '#/components/responses/Error' },
+            '503': { description: 'search_unavailable: no provider answered. attempts says why for each one.' },
+          },
+        }),
+      },
       '/v1/source-feeds': {
         post: operation('Build a durable source feed', 'Creates or updates a recurring source-supply contract. Requires an Idempotency-Key header. Autonomous credentials infer their tenant; operator credentials provide tenantId.', {
           parameters: [{ name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', maxLength: 200 } }],
@@ -258,6 +300,18 @@ Use the hosted instructions below when the user wants SourceFoundry to operate t
 4. Enqueue collection with \`POST /v1/source-feeds/{sourceFeedId}/runs\`. A retry reuses the active feed run and its source jobs.
 5. Retrieve neutral candidates with \`GET /v1/source-feeds/{sourceFeedId}/candidates\`; use \`since\` for incremental sync.
 6. Inspect required-source failures and freshness with \`GET /v1/source-feeds/{sourceFeedId}/health\`.
+
+## Search once, now
+
+For a single question while someone waits, call \`POST /v1/search\` instead of building a feed:
+
+\`\`\`json
+{ "query": "India AI policy consultation", "providers": ["exa", "tavily"], "maxResults": 5 }
+\`\`\`
+
+Providers are tried in order until one answers. Use \`"content": "page"\` for page text. SourceFoundry keeps
+neither the query nor the results. Autonomous workspaces must first store their own provider key (see below).
+An empty \`results\` means nothing was found; error code \`search_unavailable\` means no provider answered.
 
 The lower-level source and job endpoints remain available for existing integrations, but new agents should normally use source feeds.
 
