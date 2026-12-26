@@ -1,9 +1,10 @@
 # SourceFoundry MCP
 
-Connect SourceFoundry to MCP clients with two tools:
+Connect SourceFoundry to MCP clients with three tools:
 
 - `build_source_feed` creates or updates a recurring source feed and can enqueue its first run.
 - `read_source_feed` returns neutral candidates and optional operational health.
+- `search_now` answers one query immediately, trying the providers you name in order. SourceFoundry keeps neither the query nor the results.
 
 Configure `SOURCEFOUNDRY_API_TOKEN`. Set `SOURCEFOUNDRY_BASE` when using a self-hosted deployment.
 

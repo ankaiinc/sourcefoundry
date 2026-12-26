@@ -9,6 +9,7 @@ describe('portable migrations', () => {
       '002_sourcefoundry_agent_credentials.sql',
       '003_source_feeds.sql',
       '004_provider_connections.sql',
+      '005_search_usage.sql',
     ]);
   });
 

@@ -20,6 +20,13 @@ export function readSourceFeed(options: {
   fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
 }): Promise<Record<string, any>>;
 
+export function searchNow(options: {
+  search: Record<string, unknown>;
+  apiToken?: string;
+  base?: string;
+  fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
+}): Promise<Record<string, any>>;
+
 export class SourceFoundryClientError extends Error {
   status: number;
   body: unknown;

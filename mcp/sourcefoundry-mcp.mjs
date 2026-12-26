@@ -2,7 +2,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { buildSourceFeed, DEFAULT_SOURCEFOUNDRY_BASE, readSourceFeed } from './sourcefoundry-client.mjs';
+import { buildSourceFeed, DEFAULT_SOURCEFOUNDRY_BASE, readSourceFeed, searchNow } from './sourcefoundry-client.mjs';
 
 const API_TOKEN = process.env.SOURCEFOUNDRY_API_TOKEN;
 const BASE = (process.env.SOURCEFOUNDRY_BASE || DEFAULT_SOURCEFOUNDRY_BASE).replace(/\/$/, '');
@@ -58,6 +58,23 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         required: ['source_feed_id'],
       },
     },
+    {
+      name: 'search_now',
+      description: 'Search the web once and get results immediately. Tries the given providers in order until one answers. Use build_source_feed for anything recurring.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          tenant_id: { type: 'string', description: 'Required only when using an operator credential.' },
+          query: { type: 'string', maxLength: 400 },
+          providers: { type: 'array', items: { type: 'string', enum: ['tavily', 'exa', 'serper', 'brave'] }, description: 'Order to try. Omit for the installation default.' },
+          max_results: { type: 'integer', minimum: 1, maximum: 10 },
+          content: { type: 'string', enum: ['excerpt', 'page'], description: 'page returns page text where the provider has it.' },
+          include_domains: { type: 'array', items: { type: 'string' } },
+          exclude_domains: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['query'],
+      },
+    },
   ],
 }));
 
@@ -82,7 +99,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             statuses: args.statuses, includeHealth: args.include_health === true,
             apiToken: API_TOKEN, base: BASE,
           })
-        : null;
+        : request.params.name === 'search_now'
+          ? await searchNow({
+              search: {
+                tenantId: args.tenant_id, query: args.query, providers: args.providers, maxResults: args.max_results,
+                content: args.content, includeDomains: args.include_domains, excludeDomains: args.exclude_domains,
+              },
+              apiToken: API_TOKEN, base: BASE,
+            })
+          : null;
     if (!result) throw new Error(`Unknown tool: ${request.params.name}`);
     return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
   } catch (error) {

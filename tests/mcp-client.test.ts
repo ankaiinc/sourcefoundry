@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildSourceFeed, readSourceFeed } from '../mcp/sourcefoundry-client.mjs';
+import { buildSourceFeed, readSourceFeed, searchNow } from '../mcp/sourcefoundry-client.mjs';
 
 describe('SourceFoundry MCP API client', () => {
   it('uses a stable idempotency key and enqueues the first run', async () => {
@@ -32,5 +32,11 @@ describe('SourceFoundry MCP API client', () => {
 
     expect(result).toMatchObject({ candidates: [{ id: 'candidate' }], health: { status: 'healthy' } });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('searches now and passes on why no provider answered', async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ error: { message: 'No search provider answered: tavily no_key' } }), { status: 503 }));
+    await expect(searchNow({ search: { query: 'policy', providers: undefined }, apiToken: 'secret', base: 'https://sources.example/', fetchImpl })).rejects.toThrow('tavily no_key');
+    expect(fetchImpl).toHaveBeenCalledWith('https://sources.example/v1/search', expect.objectContaining({ method: 'POST', body: '{"query":"policy"}' }));
   });
 });

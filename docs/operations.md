@@ -55,6 +55,6 @@ It exits non-zero unless Supabase advertises a completed hosted backup or physic
 
 ## Provider operations
 
-Provider keys are worker-only secrets. Source definitions name the provider policy; they never store the key. Each source should declare a bounded cadence and result cap. Before enabling a paid provider, verify its account terms, quota, and expected monthly ceiling.
+Provider keys are secrets of the worker, and of the API when it serves [instant search](instant-search.md). Source definitions name the provider policy; they never store the key. Each source should declare a bounded cadence and result cap. Before enabling a paid provider, verify its account terms, quota, and expected monthly ceiling.
 
 The existing `bootstrap:pl` and `bootstrap:attention` commands are operator examples for current internal consumers. Both are dry-run or explicit-confirmation workflows. They are not required for a generic SourceFoundry installation.

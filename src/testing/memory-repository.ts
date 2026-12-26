@@ -1,4 +1,4 @@
-import type { SignalRepository } from '../repository.js';
+import type { SearchCallReservation, SignalRepository } from '../repository.js';
 import type {
   AgentCredential,
   CandidateInput,
@@ -662,6 +662,16 @@ export class MemorySignalRepository implements SignalRepository {
 
   async revokeProviderConnection(tenantId: string, provider: ConnectableProvider): Promise<boolean> {
     return this.providerConnections.delete(`${tenantId}:${provider}`);
+  }
+
+  readonly searchCalls: Array<Omit<SearchCallReservation, 'limit'>> = [];
+
+  async reserveSearchCall({ limit, ...call }: SearchCallReservation): Promise<boolean> {
+    const used = this.searchCalls.filter(({ tenantId, provider, keys }) => provider === call.provider && keys === call.keys
+      && (keys === 'installation' || tenantId === call.tenantId)).length;
+    if (limit !== null && used >= limit) return false;
+    this.searchCalls.push(call);
+    return true;
   }
 
   private requireJob(jobId: string): MemoryJob {

@@ -18,6 +18,13 @@ import type {
 } from './types.js';
 import type { ConnectableProvider, EncryptedKey, ProviderConnection, StoredProviderConnection } from './provider-keys.js';
 
+export interface SearchCallReservation {
+  tenantId: string;
+  provider: ConnectableProvider;
+  keys: 'tenant' | 'installation';
+  limit: number | null;
+}
+
 export interface SignalRepository {
   checkReadiness(): Promise<void>;
   upsertTenant(input: { slug: string; name: string; config?: JsonRecord }): Promise<SignalTenant>;
@@ -35,6 +42,11 @@ export interface SignalRepository {
   /** A tenant's active connections with their ciphertext, for the worker only. */
   listStoredProviderConnections(tenantId: string): Promise<StoredProviderConnection[]>;
   revokeProviderConnection(tenantId: string, provider: ConnectableProvider): Promise<boolean>;
+  /**
+   * Counts one instant-search provider call for today (UTC), or returns false when the limit is reached. Calls on the
+   * installation's keys share one limit across tenants; calls on a tenant's own keys are limited per tenant.
+   */
+  reserveSearchCall(input: SearchCallReservation): Promise<boolean>;
   createSource(input: {
     tenantId: string;
     name: string;

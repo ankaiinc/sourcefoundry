@@ -41,13 +41,15 @@ SourceFoundry is not an answer engine and it does not decide what is true or imp
 - Several products need the same collected evidence but apply different rankings or conclusions.
 - A team needs to know that a source failed, went stale, or returned incomplete data instead of silently treating an empty response as “nothing happened.”
 
-Do not use SourceFoundry for a one-off question, for final editorial judgment, or as permission to collect or resell content you are not authorized to use.
+- A product needs one search answered while someone waits, without tying itself to one search provider.
+
+Do not use SourceFoundry for final editorial judgment, or as permission to collect or resell content you are not authorized to use.
 
 ## What is different
 
 | Alternative | What it does well | What SourceFoundry adds |
 |---|---|---|
-| Tavily, Exa, Serper | Search now | Recurring feeds, provider choice, durable runs, deduplication, provenance, health, and one stable output contract |
+| Tavily, Exa, Serper | Search now | One search call across all of them with fallback, recurring feeds, provider choice, durable runs, deduplication, provenance, health, and one stable output contract |
 | RSS reader | Follows known feeds | Search discovery, multi-tenant operation, API/MCP access, evidence normalization, retries, and source health |
 | Scraping tool | Fetches or extracts pages | Scheduling, duplicate removal, recurring delivery, and visible source failures |
 | Agent framework | Orchestrates an agent | A source-supply service the agent can rely on without owning ingestion mechanics |
@@ -97,6 +99,22 @@ Example discovery source:
 
 The provider key is never sent in this request. It stays in the SourceFoundry worker's secret environment.
 
+## Search now
+
+`POST /v1/search` answers one query while the caller waits. Name the providers in the order you want them tried; the next one is used when the first has no key, has run out of credit, is too slow, or fails. Switching provider is a change to one field, because every provider returns the same result shape.
+
+```json
+{
+  "tenantId": "<tenant id>",
+  "query": "India AI policy consultation",
+  "providers": ["exa", "tavily", "serper"],
+  "content": "page",
+  "maxResults": 5
+}
+```
+
+SourceFoundry stores and logs neither the query nor the results, so it is suitable for searches about a person. It keeps only a daily count of calls per provider. See [Instant search](docs/instant-search.md).
+
 ## Choose discovery sources by policy
 
 Consumer apps can ask SourceFoundry which discovery options exist instead of hard-coding one provider. `GET /v1/discovery-options` lists 11 source surfaces, their official APIs, public feeds, search indexes, and reviewed crawler options, plus cost, reliability, coverage, authority, credentials, and practical caveats. Secret values are never returned.
@@ -120,7 +138,7 @@ Built-in bundles are `official-first`, `reliable-balanced`, `free-and-owned`, `b
 
 ## MCP
 
-The MCP adapter exposes two high-level tools: `build_source_feed` and `read_source_feed`.
+The MCP adapter exposes three high-level tools: `build_source_feed`, `read_source_feed` and `search_now`.
 
 The REST API is the stable product boundary; MCP is the agent-friendly adapter. Use the versioned MCP tarball attached to each [GitHub release](https://github.com/ankaiinc/sourcefoundry/releases), or run the adapter from a checked-out release. See [mcp/README.md](mcp/README.md) for hosted and self-hosted configuration.
 
@@ -140,7 +158,7 @@ For self-hosting, the operator supplies keys for accounts they are authorized to
 - Candidate contract: versioned `PublicSignal` records with canonical URL, source identity, timestamps, completeness, reliability, and failure state
 - Deployment example: `compose.yaml`; hosted Fly configuration remains in `fly.toml`
 
-The API and worker share the same image but run as separate processes. The worker owns provider calls. Consumers never receive or submit provider secrets.
+The API and worker share the same image but run as separate processes. The worker owns provider calls for feeds; the API makes them only for instant search. Consumers never receive or submit provider secrets.
 
 ## Development
 

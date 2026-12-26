@@ -4,13 +4,14 @@ SourceFoundry can operate public feeds without a commercial search provider. Whe
 
 ## Bring your own key
 
-In a self-hosted installation, set the chosen key only in the worker environment:
+In a self-hosted installation, set the chosen key only in the worker environment, and in the API environment too when you use [instant search](instant-search.md):
 
 | Provider | Environment variable | Approved endpoint |
 |---|---|---|
 | Tavily | `TAVILY_API_KEY` | `https://api.tavily.com/search` |
 | Exa | `EXA_API_KEY` | `https://api.exa.ai/search` |
 | Serper | `SERPER_API_KEY` | `https://google.serper.dev/news` or `/search` |
+| Brave (instant search) | `BRAVE_SEARCH_API_KEY` | `https://api.search.brave.com/res/v1/web/search` |
 | YouTube | `YOUTUBE_API_KEY` | `https://www.googleapis.com/youtube/v3/search` |
 
 Then set `provider` to `tavily`, `exa`, or `serper` on the discovery source. SourceFoundry chooses the official endpoint, applies a result cap, strips provider-specific response fields, and emits the same source-item contract.

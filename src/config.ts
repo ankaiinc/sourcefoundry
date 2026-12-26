@@ -1,4 +1,5 @@
 import { credentialsKey } from './provider-keys.js';
+import { SEARCH_PROVIDERS, searchProviders, type SearchProvider } from './search.js';
 
 export interface SourceFoundryConfig {
   /** SOURCEFOUNDRY_CREDENTIALS_KEY: encrypts tenant provider keys; null when tenant keys are not offered. */
@@ -13,6 +14,12 @@ export interface SourceFoundryConfig {
   workerConcurrency: number;
   staleJobMinutes: number;
   maxAttempts: number;
+  search: {
+    /** Order used when a request names no providers. */
+    providers: SearchProvider[];
+    /** Calls per provider per UTC day on the installation's own keys, across all tenants. */
+    maxInstallationCallsPerDay: number;
+  };
   selfService: {
     enabled: boolean;
     maxSources: number;
@@ -21,6 +28,8 @@ export interface SourceFoundryConfig {
     maxEnrollmentsPerDay: number;
     maxRunsPerTenantPerDay: number;
     maxRunsTotalPerDay: number;
+    /** Instant-search calls per provider per UTC day for one autonomous workspace, on its own keys. */
+    maxSearchCallsPerTenantPerDay: number;
   };
 }
 
@@ -51,6 +60,12 @@ export function loadConfig(
     workerConcurrency: intFromEnv(env.SOURCEFOUNDRY_WORKER_CONCURRENCY, 3),
     staleJobMinutes: intFromEnv(env.SOURCEFOUNDRY_STALE_JOB_MINUTES, 30),
     maxAttempts: intFromEnv(env.SOURCEFOUNDRY_MAX_ATTEMPTS, 5),
+    search: {
+      providers: env.SOURCEFOUNDRY_SEARCH_PROVIDERS?.trim()
+        ? searchProviders(env.SOURCEFOUNDRY_SEARCH_PROVIDERS.split(',').map((name) => name.trim()), 'SOURCEFOUNDRY_SEARCH_PROVIDERS')
+        : SEARCH_PROVIDERS,
+      maxInstallationCallsPerDay: intFromEnv(env.SOURCEFOUNDRY_SEARCH_MAX_CALLS_PER_DAY, 100),
+    },
     selfService: {
       enabled: env.SOURCEFOUNDRY_SELF_SERVICE_ENABLED === '1',
       maxSources: intFromEnv(env.SOURCEFOUNDRY_SELF_SERVICE_MAX_SOURCES, 3),
@@ -59,6 +74,7 @@ export function loadConfig(
       maxEnrollmentsPerDay: intFromEnv(env.SOURCEFOUNDRY_SELF_SERVICE_MAX_ENROLLMENTS_PER_DAY, 50),
       maxRunsPerTenantPerDay: intFromEnv(env.SOURCEFOUNDRY_SELF_SERVICE_MAX_RUNS_PER_TENANT_PER_DAY, 6),
       maxRunsTotalPerDay: intFromEnv(env.SOURCEFOUNDRY_SELF_SERVICE_MAX_RUNS_TOTAL_PER_DAY, 24),
+      maxSearchCallsPerTenantPerDay: intFromEnv(env.SOURCEFOUNDRY_SELF_SERVICE_MAX_SEARCH_CALLS_PER_TENANT_PER_DAY, 200),
     },
   };
 }

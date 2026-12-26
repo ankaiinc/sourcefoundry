@@ -18,7 +18,7 @@ import type {
   SourceItemInput,
 } from './types.js';
 import type { ConnectableProvider, EncryptedKey, ProviderConnection, StoredProviderConnection } from './provider-keys.js';
-import { objectValue, toAgentCredential, toJob, toSource, toSourceFeed, toTenant, type SignalRepository } from './repository.js';
+import { objectValue, toAgentCredential, toJob, toSource, toSourceFeed, toTenant, type SearchCallReservation, type SignalRepository } from './repository.js';
 import { aggregatePublicSignals, signalKeyFor } from './signals.js';
 import { conversationFromPayload } from './conversation.js';
 import { postgresConnectionOptions } from './postgres.js';
@@ -198,6 +198,39 @@ export class PostgresSourceFoundryRepository implements SignalRepository {
       ...toProviderConnection(row),
       ciphertext: String(row.ciphertext), iv: String(row.iv), authTag: String(row.auth_tag),
     }));
+  }
+
+  async reserveSearchCall({ tenantId, provider, keys, limit }: SearchCallReservation): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Searches arrive in parallel; the lock keeps two of them from both taking the last call.
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`search-usage:${provider}:${keys === 'tenant' ? tenantId : keys}`]);
+      const day = new Date().toISOString().slice(0, 10);
+      if (limit !== null) {
+        const used = await client.query(
+          `SELECT coalesce(sum(calls), 0)::int AS calls FROM sourcefoundry_search_usage
+           WHERE day = $1 AND provider = $2 AND provider_keys = $3 AND ($3 = 'installation' OR tenant_id = $4)`,
+          [day, provider, keys, tenantId],
+        );
+        if (Number(used.rows[0]?.calls ?? 0) >= limit) {
+          await client.query('ROLLBACK');
+          return false;
+        }
+      }
+      await client.query(
+        `INSERT INTO sourcefoundry_search_usage (tenant_id, provider, provider_keys, day, calls) VALUES ($1, $2, $3, $4, 1)
+         ON CONFLICT (day, provider, provider_keys, tenant_id) DO UPDATE SET calls = sourcefoundry_search_usage.calls + 1`,
+        [tenantId, provider, keys, day],
+      );
+      await client.query('COMMIT');
+      return true;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async revokeProviderConnection(tenantId: string, provider: ConnectableProvider): Promise<boolean> {
