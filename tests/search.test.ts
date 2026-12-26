@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { pageText } from '../src/page-text.js';
 import { encryptProviderKey } from '../src/provider-keys.js';
 import { parseSearchRequest, runSearch, SEARCH_PROVIDERS } from '../src/search.js';
 import { MemorySignalRepository } from '../src/testing/memory-repository.js';
@@ -142,6 +143,37 @@ describe('instant search', () => {
     await search({ providers: ['tavily'], depth: 'thorough', content: 'page' }, { fetchFn });
     expect(calls[0]!.body).toMatchObject({ search_depth: 'basic', include_raw_content: false, topic: 'general', safe_search: true });
     expect(calls[1]!.body).toMatchObject({ search_depth: 'advanced', include_raw_content: true });
+  });
+
+  it('takes links, images and page code out before applying the length limit', async () => {
+    const clutter = `<script>var a = "1";</script>${'[![Logo](data:image/png;base64,AAAA)](https://x.example/a_(b)) '.repeat(200)}`;
+    const { fetchFn } = providers({ 'api.tavily.com': () => Response.json({ results: [
+      { ...page, content: 'Excerpt', raw_content: `${clutter}\n## About\n**Asha Rao** leads [product](https://x.example/p) at Tillpoint &amp; Co.` },
+      { ...page, url: 'https://asharao.example/logos', content: 'Excerpt', raw_content: clutter },
+    ] }) });
+    const { outcome } = await search({ providers: ['tavily'], content: 'page', maxContentCharacters: 100 }, { fetchFn });
+    expect(outcome.ok && outcome.results.map(({ text, textKind }) => [text, textKind])).toEqual([
+      ['About Asha Rao leads product at Tillpoint & Co.', 'page'], ['Excerpt', 'excerpt'],
+    ]);
+  });
+
+  it('leaves ordinary text alone and is not slowed by a crafted page', () => {
+    expect(pageText('If a < b and c > d, use snake_case [sic] (2019).')).toBe('If a < b and c > d, use snake_case [sic] (2019).');
+    const started = Date.now();
+    for (const piece of ['<script', '<a ', '[', '![x](', '[x]((', '<!--', '&amp', 'data:image/']) pageText(piece.repeat(100_000));
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it('reports what each call cost, in the unit the provider charges', async () => {
+    const { fetchFn } = providers({
+      'api.exa.ai': () => Response.json({ results: [], costDollars: { total: 0.007 } }),
+      'google.serper.dev': () => Response.json({ organic: [], credits: 1 }),
+    });
+    const cost = async (body: JsonRecord) => (await search(body, { fetchFn })).outcome.attempts[0]!.cost;
+    expect(await cost({ providers: ['tavily'], depth: 'thorough' })).toEqual({ amount: 2, unit: 'credits' });
+    expect(await cost({ providers: ['exa'] })).toEqual({ amount: 0.007, unit: 'usd' });
+    expect(await cost({ providers: ['serper'] })).toEqual({ amount: 1, unit: 'credits' });
+    expect(await cost({ providers: ['brave'] })).toEqual({ amount: 1, unit: 'requests' });
   });
 
   it('refuses a malformed request without repeating the query', () => {

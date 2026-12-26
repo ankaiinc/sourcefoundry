@@ -137,6 +137,7 @@ export function openApiDocument(config: Pick<SourceFoundryConfig, 'publicBaseUrl
                   status: { type: 'string', enum: ['ok', 'no_key', 'key_unreadable', 'daily_limit', 'key_rejected', 'out_of_credit', 'rate_limited', 'timed_out', 'failed'] },
                   keys: { type: ['string', 'null'], enum: ['tenant', 'installation', null] },
                   httpStatus: { type: ['integer', 'null'] }, latencyMs: { type: 'integer' },
+                  cost: { type: ['object', 'null'], description: 'What the provider charges for this call; null when it did not say.', properties: { amount: { type: 'number' }, unit: { type: 'string', enum: ['credits', 'usd', 'requests'] } } },
                 } } },
               },
             } } } },

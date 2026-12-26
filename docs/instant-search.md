@@ -13,9 +13,9 @@
 | `serper` | No, excerpts only | No effect | `site:` in the query, then checked here |
 | `brave` | No, excerpts only | No effect | `site:` in the query, then checked here |
 
-Each result says in `textKind` whether its `text` is the page or an excerpt. With Serper and Brave, `excludeDomains` removes results after the search, so fewer than `maxResults` may come back.
+Each result says in `textKind` whether its `text` is the page or an excerpt. Links, images, tags and page code are taken out before `maxContentCharacters` (at most 20,000) is applied, so the limit counts readable text. With Serper and Brave, `excludeDomains` removes results after the search, so fewer than `maxResults` may come back.
 
-`attempts` reports every provider in turn: its status, whose key was used, and how long it took. When none answers, the response is HTTP 503 with code `search_unavailable`, and `retryable` is false if trying again cannot help (for example, no keys).
+`attempts` reports every provider in turn: its status, whose key was used, how long it took, and its `cost`: credits for Tavily and Serper, US dollars for Exa, one request for Brave. `cost` is null when a call failed or the provider did not say. When none answers, the response is HTTP 503 with code `search_unavailable`, and `retryable` is false if trying again cannot help (for example, no keys).
 
 `timeoutMs` covers the whole search. While another provider is still available, one provider may use half the time left. Set the caller's own timeout a little above it.
 

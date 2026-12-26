@@ -4,6 +4,7 @@
  * nothing in this file stores or logs them. Only a daily count of provider calls is kept (see reserveSearchCall).
  */
 import { fetchDiscoveryEntries } from './ingest/discovery.js';
+import { pageText } from './page-text.js';
 import { decryptProviderKey, PROVIDER_KEY_NAMES, type StoredProviderConnection } from './provider-keys.js';
 import type { SignalRepository } from './repository.js';
 import type { JsonRecord, SourceEntry } from './types.js';
@@ -41,6 +42,8 @@ export interface SearchAttempt {
   keys: 'tenant' | 'installation' | null;
   httpStatus: number | null;
   latencyMs: number;
+  /** What the provider charges for this call, or null when it did not say. */
+  cost: { amount: number; unit: 'credits' | 'usd' | 'requests' } | null;
 }
 export interface SearchResult {
   title: string;
@@ -102,7 +105,7 @@ export async function runSearch(request: SearchRequest, context: {
   const plan = request.providers.map((provider) => ({ provider, key: keyFor(provider, request.tenantKeysOnly, connections, context) }));
 
   for (const [index, { provider, key }] of plan.entries()) {
-    const attempt: SearchAttempt = { provider, status: 'failed', keys: key.keys, httpStatus: null, latencyMs: 0 };
+    const attempt: SearchAttempt = { provider, status: 'failed', keys: key.keys, httpStatus: null, latencyMs: 0, cost: null };
     attempts.push(attempt);
     if (!key.value) {
       attempt.status = key.keys ? 'key_unreadable' : 'no_key';
@@ -181,7 +184,8 @@ async function searchProvider(
       include_raw_content: wantsPage,
       category: 'general',
       search_type: 'auto',
-      max_content_characters: request.maxContentCharacters,
+      // Links and page code are removed afterwards, so a page needs room to spare.
+      max_content_characters: wantsPage ? request.maxContentCharacters * 3 : request.maxContentCharacters,
       include_domains: request.includeDomains,
       exclude_domains: request.excludeDomains,
     },
@@ -193,17 +197,31 @@ async function searchProvider(
     const body = await response.json() as unknown;
     // "Found nothing" is an answer; a reply in a shape we do not know is a failure.
     if (!body || typeof body !== 'object' || !answered.some((field) => Object.hasOwn(body, field))) throw new Error('unrecognised provider response');
+    attempt.cost = callCost(provider, request, body as JsonRecord);
     return Response.json(body);
   }, signal, [request.query + sites], { [PROVIDER_KEY_NAMES[provider]]: key });
 
-  return entries.filter(({ url: link }) => allowed(link, request)).map((entry) => ({
-    title: entry.title,
-    url: entry.url,
-    text: entry.summary.slice(0, request.maxContentCharacters),
-    textKind: wantsPage && hasPageText(entry, provider) ? 'page' : 'excerpt',
-    author: entry.author || null,
-    publishedAt: entry.publishedAt,
-  }));
+  return entries.filter(({ url: link }) => allowed(link, request)).map((entry) => {
+    const page = wantsPage && hasPageText(entry, provider) ? pageText(entry.summary) : '';
+    // A page that was only images and links still has the provider's excerpt.
+    const excerpt = (entry.raw.raw as JsonRecord | undefined)?.content;
+    return {
+      title: pageText(entry.title),
+      url: entry.url,
+      text: (page || pageText(typeof excerpt === 'string' ? excerpt : entry.summary)).slice(0, request.maxContentCharacters),
+      textKind: page ? 'page' : 'excerpt',
+      author: entry.author || null,
+      publishedAt: entry.publishedAt,
+    };
+  });
+}
+
+function callCost(provider: SearchProvider, request: SearchRequest, body: JsonRecord): SearchAttempt['cost'] {
+  // Tavily's published price; its reply does not carry one.
+  if (provider === 'tavily') return { amount: request.depth === 'thorough' ? 2 : 1, unit: 'credits' };
+  if (provider === 'brave') return { amount: 1, unit: 'requests' };
+  const amount = provider === 'exa' ? (body.costDollars as JsonRecord | undefined)?.total : body.credits;
+  return typeof amount === 'number' && Number.isFinite(amount) ? { amount, unit: provider === 'exa' ? 'usd' : 'credits' } : null;
 }
 
 /** Tavily returns only its excerpt when it could not read the page. */

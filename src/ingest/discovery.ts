@@ -269,7 +269,7 @@ function requestBody(
       numResults: limit,
       ...(source.metadata.safe_search === true ? { moderation: true } : {}),
       contents: {
-        text: { maxCharacters: boundedPositiveInt(source.metadata.max_content_characters, 2_000, 20_000) },
+        text: { maxCharacters: boundedPositiveInt(source.metadata.max_content_characters, 2_000, 60_000) },
       },
     };
     const includeDomains = stringArray(source.metadata.include_domains);
